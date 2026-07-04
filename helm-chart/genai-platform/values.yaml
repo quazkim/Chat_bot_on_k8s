@@ -1,0 +1,28 @@
+model:
+  name: Qwen1.5-4B-Chat
+  servedName: qwen
+  huggingfaceRepo: Qwen/Qwen1.5-4B-Chat
+
+storage:
+  size: 20Gi
+  storageClassName: local-path
+
+gpu:
+  nodeSelectorValue: "true"
+  tolerationKey: dedicated
+  tolerationValue: ai
+
+vllm:
+  image: vllm/vllm-openai:latest
+  maxModelLen: "4096"
+  gpuMemoryUtilization: "0.85"
+
+frontend:
+  image: kimquaz/genai-frontend:latest
+  replicas: 1
+
+ingress:
+  className: nginx
+
+huggingface:
+  tokenSecretName: hf-token-secret

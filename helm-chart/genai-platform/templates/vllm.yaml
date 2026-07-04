@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen
+  labels:
+    app: vllm-qwen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm-qwen
+  template:
+    metadata:
+      labels:
+        app: vllm-qwen
+    spec:
+      nodeSelector:
+        gpu: {{ .Values.gpu.nodeSelectorValue | quote }}
+      tolerations:
+      - key: {{ .Values.gpu.tolerationKey }}
+        operator: "Equal"
+        value: {{ .Values.gpu.tolerationValue }}
+        effect: "NoSchedule"
+      containers:
+      - name: vllm
+        image: {{ .Values.vllm.image }}
+        args:
+        - "--model"
+        - "/model-store/{{ .Values.model.name }}"
+        - "--served-model-name"
+        - {{ .Values.model.servedName }}
+        - "--port"
+        - "8000"
+        - "--max-model-len"
+        - {{ .Values.vllm.maxModelLen | quote }}
+        - "--gpu-memory-utilization"
+        - {{ .Values.vllm.gpuMemoryUtilization | quote }}
+        ports:
+        - containerPort: 8000
+        resources:
+          limits:
+            nvidia.com/gpu: 1
+        volumeMounts:
+        - name: model-volume
+          mountPath: /model-store
+      volumes:
+      - name: model-volume
+        persistentVolumeClaim:
+          claimName: model-store-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-service
+spec:
+  selector:
+    app: vllm-qwen
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
+  type: ClusterIP

@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chatbot-frontend
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  selector:
+    matchLabels:
+      app: chatbot-frontend
+  template:
+    metadata:
+      labels:
+        app: chatbot-frontend
+    spec:
+      containers:
+      - name: streamlit
+        image: {{ .Values.frontend.image }}
+        ports:
+        - containerPort: 8501
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chatbot-frontend-service
+spec:
+  selector:
+    app: chatbot-frontend
+  ports:
+    - port: 8501
+      targetPort: 8501
+  type: ClusterIP

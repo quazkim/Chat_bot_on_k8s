@@ -1,0 +1,5 @@
+apiVersion: v2
+name: genai-platform
+description: Sovereign GenAI Platform - K8s + vLLM + Ingress
+version: 0.1.0
+appVersion: "1.0"

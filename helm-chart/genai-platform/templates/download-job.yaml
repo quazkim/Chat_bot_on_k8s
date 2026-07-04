@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-model
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: Default
+      nodeSelector:
+        gpu: {{ .Values.gpu.nodeSelectorValue | quote }}
+      tolerations:
+      - key: {{ .Values.gpu.tolerationKey }}
+        operator: "Equal"
+        value: {{ .Values.gpu.tolerationValue }}
+        effect: "NoSchedule"
+      containers:
+      - name: downloader
+        image: python:3.10-slim
+        command: ["/bin/sh", "-c"]
+        args:
+          - pip install -U huggingface_hub && hf download {{ .Values.model.huggingfaceRepo }} --local-dir /model-store/{{ .Values.model.name }}
+        env:
+        - name: HF_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.huggingface.tokenSecretName }}
+              key: token
+              optional: true
+        volumeMounts:
+        - name: model-volume
+          mountPath: /model-store
+      restartPolicy: Never
+      volumes:
+      - name: model-volume
+        persistentVolumeClaim:
+          claimName: model-store-pvc
+  backoffLimit: 2
