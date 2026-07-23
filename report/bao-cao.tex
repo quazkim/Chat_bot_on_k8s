@@ -1,0 +1,324 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Fonts & language (XeLaTeX / Tectonic). Latin Modern covers Vietnamese.
+% ---------------------------------------------------------------------------
+\usepackage{fontspec}
+% Use fontspec's default (Latin Modern), which covers Vietnamese under XeTeX.
+
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------------------
+% Colours & styling
+% ---------------------------------------------------------------------------
+\definecolor{brand}{HTML}{2563EB}
+\definecolor{ink}{HTML}{1A1A2E}
+\definecolor{soft}{HTML}{F5F7FA}
+\definecolor{line}{HTML}{D8DEE9}
+\definecolor{accent}{HTML}{16A34A}
+
+\hypersetup{colorlinks=true, linkcolor=brand, urlcolor=brand}
+
+\titleformat{\section}{\Large\bfseries\color{brand}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries\color{ink}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.6em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{ink}Sovereign GenAI Platform}
+\rhead{\small\color{ink}Báo cáo dự án}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlist[itemize]{leftmargin=1.4em, itemsep=2pt, topsep=2pt}
+
+% code listing style
+\lstdefinestyle{sh}{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{soft},
+  frame=single, rulecolor=\color{line},
+  breaklines=true, columns=fullflexible,
+  keepspaces=true, showstringspaces=false,
+  xleftmargin=6pt, xrightmargin=6pt, framexleftmargin=6pt,
+  aboveskip=8pt, belowskip=6pt,
+}
+
+\newcommand{\kw}[1]{\textcolor{brand}{\texttt{#1}}}
+
+% ---------------------------------------------------------------------------
+\begin{document}
+
+% ---------------- Title ----------------
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\color{line}\rule{\linewidth}{0.8pt}}\\[0.6cm]
+{\Huge\bfseries\color{ink} Sovereign GenAI Platform}\\[0.35cm]
+{\Large\color{brand} Triển khai chatbot LLM tự chủ trên Kubernetes / GCP}\\[0.4cm]
+{\color{line}\rule{\linewidth}{0.8pt}}\\[1.2cm]
+
+{\large Nền tảng: Kubernetes (kubeadm) $\cdot$ vLLM $\cdot$ Streamlit $\cdot$ ArgoCD}\\[0.3cm]
+{\large Hạ tầng: Google Cloud Platform (Terraform)}\\[2.5cm]
+
+\begin{tabular}{rl}
+\textbf{Tác giả} & Hùng Kim Anh \\[4pt]
+\textbf{Sản phẩm} & Chatbot ``Qion'' (Qwen1.5-4B-Chat) \\[4pt]
+\textbf{Ngày} & 05/07/2026 \\
+\end{tabular}
+
+\vfill
+{\small\color{ink} Tài liệu tổng hợp kiến trúc, hạ tầng và quy trình triển khai của dự án.}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------------------
+\section{Tổng quan}
+Dự án xây dựng một \textbf{nền tảng GenAI tự chủ} (sovereign): tự dựng cụm
+Kubernetes trên GCP, tự phục vụ mô hình ngôn ngữ lớn (LLM) bằng \kw{vLLM} trên
+GPU, và cung cấp giao diện chatbot web cho người dùng cuối. Toàn bộ vòng đời từ
+hạ tầng đến ứng dụng đều được mã hoá (Infrastructure as Code) và triển khai theo
+mô hình GitOps.
+
+\subsection{Mục tiêu}
+\begin{itemize}
+  \item Dựng cụm Kubernetes 4 node bằng \kw{kubeadm} trên máy ảo GCP.
+  \item Phục vụ mô hình \kw{Qwen1.5-4B-Chat} qua API tương thích OpenAI bằng vLLM
+        trên GPU NVIDIA T4.
+  \item Xây dựng giao diện chatbot (Streamlit) với trải nghiệm hiện đại: trả lời
+        theo luồng (streaming), lịch sử hội thoại, giao diện tối giản.
+  \item Định tuyến truy cập từ Internet qua \kw{ingress-nginx} + NodePort.
+  \item Đóng gói toàn hệ thống thành Helm chart và triển khai tự động qua ArgoCD.
+\end{itemize}
+
+\subsection{Các module}
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\linewidth}{@{}p{2.6cm}X@{}}
+\toprule
+\textbf{Module} & \textbf{Nội dung} \\
+\midrule
+Module 1 & Hạ tầng GCP bằng Terraform (VPC, subnet, 4 máy ảo, firewall). \\
+Module 2 & Bootstrap Kubernetes bằng kubeadm + containerd + Calico CNI. \\
+Module 3 & Frontend (Streamlit) \& Networking (ingress-nginx, NodePort). \\
+Module 4 & Đóng gói Helm + GitOps bằng ArgoCD. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ---------------------------------------------------------------------------
+\section{Kiến trúc hệ thống}
+
+\begin{center}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=line, line width=0.8pt, rounded corners=3pt, fill=soft,
+              minimum height=0.95cm, minimum width=3.2cm, align=center},
+  gpu/.style={box, fill=orange!12, draw=orange!55},
+  brandbox/.style={box, fill=brand!10, draw=brand!55},
+  arr/.style={-{Stealth[length=2.4mm]}, line width=0.8pt, color=ink},
+  node distance=0.9cm and 1.4cm,
+]
+% GitOps column (left)
+\node[box] (gh) {GitHub Repo\\\scriptsize(Helm chart)};
+\node[brandbox, below=of gh] (argo) {ArgoCD\\\scriptsize(trong cluster)};
+\node[box, below=of argo] (api) {kube-apiserver\\\scriptsize k8s-master};
+
+\draw[arr] (gh) -- (argo);
+\draw[arr] (argo) -- (api);
+
+% Cluster workloads (right)
+\node[box, right=2.6cm of argo] (front) {Frontend ``Qion''\\\scriptsize Streamlit (CPU node)};
+\node[gpu, below=of front] (vllm) {vLLM + Qwen\\\scriptsize GPU node (T4)};
+
+\draw[arr] (api.east) -- ++(0.6,0) |- (front.west);
+\draw[arr] (api.east) -- ++(0.6,0) |- (vllm.west);
+\draw[arr] (front) -- node[right,font=\scriptsize]{/v1/chat} (vllm);
+
+% Ingress + user (top right)
+\node[box, above=of front] (ing) {ingress-nginx\\\scriptsize NodePort 30xxx};
+\node[box, right=of ing] (user) {Người dùng\\\scriptsize Trình duyệt};
+
+\draw[arr] (user) -- (ing);
+\draw[arr] (ing) -- (front);
+
+% grouping
+\begin{scope}[on background layer]
+  \node[draw=brand!30, dashed, rounded corners, fit=(front)(vllm)(ing),
+        inner sep=8pt, label={[brand,font=\scriptsize]above:Kubernetes Cluster}] {};
+\end{scope}
+\end{tikzpicture}
+\end{center}
+
+\noindent Hai luồng chính:
+\begin{itemize}
+  \item \textbf{Luồng triển khai (GitOps):} thay đổi Helm chart trên GitHub
+        $\rightarrow$ ArgoCD tự đồng bộ $\rightarrow$ áp dụng lên cụm qua
+        kube-apiserver.
+  \item \textbf{Luồng người dùng:} trình duyệt $\rightarrow$ NodePort của
+        ingress-nginx $\rightarrow$ Service frontend $\rightarrow$ gọi vLLM qua
+        endpoint \kw{/v1/chat/completions} nội bộ cluster.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Module 1 --- Hạ tầng GCP (Terraform)}
+Hạ tầng được định nghĩa bằng Terraform (\texttt{gcp-k8s-infra/}) trên vùng
+\kw{asia-southeast1} (Singapore), gồm VPC tuỳ biến, subnet riêng và 4 máy ảo.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}lllX@{}}
+\toprule
+\textbf{Node} & \textbf{Máy} & \textbf{Đĩa} & \textbf{Ghi chú} \\
+\midrule
+k8s-master & e2-standard-2 & 50\,GB & Control plane, không dùng Spot \\
+k8s-cpu-worker-1/2 & e2-standard-4 & 50\,GB & Worker CPU, Spot (preemptible) \\
+k8s-gpu-worker-1 & n1-standard-4 & 100\,GB & 1$\times$ NVIDIA Tesla T4, Spot \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Mạng \& Firewall}
+\begin{itemize}
+  \item VPC \kw{k8s-vpc}, subnet \kw{10.10.0.0/24}, bật Private Google Access.
+  \item \kw{allow-internal}: mọi TCP/UDP/ICMP nội bộ subnet, kèm \textbf{protocol 4
+        (IP-in-IP)} cho lớp overlay IPIP của Calico giữa các node.
+  \item \kw{allow-external}: mở TCP 22 (SSH), 6443 (API), 80/443 (HTTP/S).
+  \item \kw{allow-nodeport}: mở dải \kw{30000--32767} từ Internet tới các node
+        worker để truy cập ingress-nginx qua NodePort.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Module 2 --- Bootstrap Kubernetes (kubeadm)}
+Script \texttt{k8s-setup.sh} chuẩn hoá việc dựng cụm trên Ubuntu 22.04 với hai
+chế độ \kw{common} (chạy mọi node) và \kw{master} (chỉ control plane); được viết
+theo hướng \emph{idempotent} (chạy lại an toàn).
+
+\begin{itemize}
+  \item \textbf{common:} tắt swap vĩnh viễn; nạp module \kw{overlay},
+        \kw{br\_netfilter}; đặt sysctl (IP forwarding, bridge iptables); cài
+        \kw{containerd} và bật \kw{SystemdCgroup = true}; cài
+        \kw{kubelet/kubeadm/kubectl} phiên bản 1.30 và \kw{apt-mark hold}.
+  \item \textbf{master:} \kw{kubeadm init} với
+        \kw{--pod-network-cidr=192.168.0.0/16}; cấu hình KUBECONFIG cho người
+        dùng; cài \textbf{Calico CNI v3.28.0}; in ra lệnh \kw{kubeadm join} cho
+        các worker.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Module 3 --- Frontend \& Networking}
+
+\subsection{Ứng dụng chatbot ``Qion''}
+Giao diện viết bằng \kw{Streamlit} (\texttt{frontend/app.py}), gọi vLLM qua
+endpoint OpenAI \kw{/v1/chat/completions} tại
+\texttt{http://vllm-service.default.svc.cluster.local:8000}.
+
+\noindent\textbf{Tính năng giao diện:}
+\begin{itemize}
+  \item \textbf{Trả lời theo luồng (streaming)} bằng SSE (\kw{stream=true}) +
+        \kw{st.write\_stream} --- chữ hiện dần như ChatGPT.
+  \item Bong bóng hội thoại: câu hỏi người dùng căn phải, câu trả lời AI căn
+        trái kèm avatar logo.
+  \item Sidebar kiểu ``Docker Desktop'' với bộ \textbf{icon đơn sắc Lucide}
+        (MIT) nhúng inline; nút ``Cuộc trò chuyện mới''; nhãn trạng thái vLLM.
+  \item Màn hình chào ở trạng thái rỗng: ô nhập được nâng lên giữa cùng lời
+        chào, tự trả về đáy khi bắt đầu trò chuyện.
+  \item Font \kw{Inter}, ẩn thanh công cụ mặc định của Streamlit, logo đã tách
+        nền trong suốt.
+\end{itemize}
+
+\subsection{Đóng gói \& Định tuyến}
+\begin{itemize}
+  \item \textbf{Dockerfile:} nền \kw{python:3.10-slim}, cài
+        \kw{streamlit/requests/pillow}, mở cổng 8501.
+  \item \textbf{Deployment} \kw{chatbot-frontend} + Service ClusterIP
+        \kw{chatbot-frontend-service:8501}; không đặt toleration nên pod chỉ nằm
+        trên node CPU (tránh node GPU đã bị taint \kw{dedicated=ai}).
+  \item \textbf{Ingress} \kw{ingressClassName: nginx}, định tuyến ``/'' về
+        frontend; cài ingress-nginx bản baremetal (NodePort).
+  \item \texttt{deploy-frontend.sh}: build/push image, apply manifest, cài
+        ingress-nginx (nếu chưa có), chờ controller Running, đọc NodePort và in
+        hướng dẫn truy cập.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Module 4 --- Helm \& GitOps (ArgoCD)}
+Toàn bộ workload được đóng thành Helm chart \kw{genai-platform}
+(\texttt{helm-chart/genai-platform/}) để ArgoCD tự động đồng bộ từ Git.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Template} & \textbf{Vai trò} \\
+\midrule
+\texttt{pvc.yaml} & PVC \kw{model-store-pvc} (20\,Gi, \kw{local-path}) lưu trọng số mô hình. \\
+\texttt{download-job.yaml} & Job tải mô hình từ HuggingFace về PVC (chạy trên node GPU). \\
+\texttt{vllm.yaml} & Deployment \kw{vllm-qwen} + Service \kw{vllm-service} (GPU, taint/toleration). \\
+\texttt{frontend.yaml} & Deployment + Service cho chatbot. \\
+\texttt{ingress.yaml} & Ingress định tuyến vào frontend. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent Các tham số quan trọng trong \kw{values.yaml}: mô hình
+\kw{Qwen/Qwen1.5-4B-Chat} (served-name \kw{qwen}), \kw{max-model-len=4096},
+\kw{gpu-memory-utilization=0.85}, image vLLM \kw{vllm/vllm-openai:latest}.
+
+% ---------------------------------------------------------------------------
+\section{Quy trình build \& triển khai}
+Do máy phát triển dùng chip ARM còn node GCP là amd64, ảnh phải build đa nền
+tảng đúng cách; đồng thời tắt provenance để tránh lỗi ``does not provide any
+platform'' khi đẩy lên registry:
+
+\begin{lstlisting}[style=sh]
+# Build amd64 sạch (không attestation) và push thẳng
+docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+  -t kimquaz/genai-frontend:latest --push frontend/
+
+# Trên k8s-master: buộc pod kéo image mới
+kubectl delete pod -l app=chatbot-frontend
+kubectl get pods -o wide -l app=chatbot-frontend -w
+\end{lstlisting}
+
+\noindent Truy cập ứng dụng: mở firewall NodePort (\kw{terraform apply}), lấy IP
+ngoài của một node worker rồi mở \texttt{http://<NODE\_IP>:<NodePort>/}.
+
+% ---------------------------------------------------------------------------
+\section{Hạn chế \& Hướng phát triển}
+\begin{itemize}
+  \item \textbf{Lịch sử hội thoại} lưu trong phiên trình duyệt
+        (\kw{st.session\_state}); mất khi refresh hoặc pod restart. Muốn bền cần
+        SQLite trên PVC hoặc CSDL ngoài (khi đó giới hạn 1 replica).
+  \item \textbf{Node Spot} (CPU/GPU worker) có thể bị thu hồi bất kỳ lúc nào ---
+        phù hợp môi trường demo/thử nghiệm, cần cân nhắc cho sản xuất.
+  \item \textbf{Tag \kw{:latest}} khiến việc rollback khó truy vết; nên gắn tag
+        theo phiên bản/commit.
+  \item \textbf{Streamlit} phụ thuộc nhiều CSS hack lên cấu trúc DOM nội bộ; nên
+        pin phiên bản để giao diện ổn định lâu dài.
+  \item \textbf{Logo demo} chỉ dùng nội bộ; cần thay bằng nhận diện riêng nếu
+        công khai để tránh rủi ro thương hiệu.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Kết luận}
+Dự án đã hoàn thiện một chuỗi triển khai đầy đủ ``từ hạ tầng tới ứng dụng'' cho
+một chatbot LLM tự chủ: hạ tầng GCP bằng Terraform, cụm Kubernetes tự dựng bằng
+kubeadm, phục vụ mô hình Qwen bằng vLLM trên GPU, giao diện Streamlit hiện đại,
+định tuyến qua ingress-nginx và triển khai tự động theo GitOps với Helm + ArgoCD.
+Kiến trúc có tính module hoá cao, dễ mở rộng và là nền tảng tốt để phát triển
+thành sản phẩm hoàn chỉnh.
+
+\end{document}

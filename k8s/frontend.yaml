@@ -1,0 +1,48 @@
+# frontend.yaml - Deployment + Service for the chatbot UI.
+#
+# No nodeSelector/toleration is set, so the scheduler will only place this pod
+# on the untainted CPU nodes (the GPU node carries taint dedicated=ai:NoSchedule).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chatbot-frontend
+  labels:
+    app: chatbot-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chatbot-frontend
+  template:
+    metadata:
+      labels:
+        app: chatbot-frontend
+    spec:
+      containers:
+        - name: chatbot-frontend
+          image: <DOCKERHUB_USERNAME>/genai-frontend:latest
+          ports:
+            - containerPort: 8501
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chatbot-frontend-service
+  labels:
+    app: chatbot-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: chatbot-frontend
+  ports:
+    - name: http
+      port: 8501
+      targetPort: 8501
